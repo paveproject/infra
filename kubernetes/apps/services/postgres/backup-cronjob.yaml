@@ -28,20 +28,36 @@ spec:
                 - secretRef:
                     name: postgres-backup-target
               command:
-                - /bin/sh
+                # bash, not sh: the image is Debian bookworm, whose dash has no
+                # pipefail (see below).
+                - /bin/bash
                 - -c
                 - |
-                  set -e
+                  set -euo pipefail
                   echo "Starting postgres backup..."
 
                   which aws >/dev/null 2>&1 || (apt-get update && apt-get install -y --no-install-recommends awscli)
 
-                  DATE=$(date +"%Y-%m-%d_%H-%M-%S")
+                  # Retention tiers. Every dump lands in daily/; on Sundays, the
+                  # 1st of the month and Jan 1st it is also copied (server-side,
+                  # nothing re-uploaded) into weekly/, monthly/ and yearly/. An
+                  # R2 lifecycle rule per prefix expires each tier on its own,
+                  # so the bucket stops growing without a prune script here.
+                  # pipefail: a failed pg_dump must fail the job, not upload a
+                  # truncated dump that would then be promoted to monthly/.
+                  read -r DATE DOW DOM MD <<< "$(date +"%Y-%m-%d_%H-%M-%S %u %d %m%d")"
                   FILENAME="pave-postgres-${DATE}.sql.gz"
-                  S3_PATH="s3://${BACKUP_S3_BUCKET}/postgres/${FILENAME}"
+                  BASE="s3://${BACKUP_S3_BUCKET}/postgres"
 
                   PGPASSWORD="${POSTGRES_PASSWORD}" pg_dump \
                     -h postgres -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -Z 9 \
-                    | aws s3 cp - "${S3_PATH}" --endpoint-url="${BACKUP_S3_ENDPOINT}"
+                    | aws s3 cp - "${BASE}/daily/${FILENAME}" --endpoint-url="${BACKUP_S3_ENDPOINT}"
+                  echo "Backup done: ${BASE}/daily/${FILENAME}"
 
-                  echo "Backup done: ${S3_PATH}"
+                  promote() {
+                    aws s3 cp "${BASE}/daily/${FILENAME}" "${BASE}/$1/${FILENAME}" --endpoint-url="${BACKUP_S3_ENDPOINT}" > /dev/null
+                    echo "  promoted to $1/"
+                  }
+                  if [ "$DOW" = 7 ]; then promote weekly; fi
+                  if [ "$DOM" = 01 ]; then promote monthly; fi
+                  if [ "$MD" = 0101 ]; then promote yearly; fi
