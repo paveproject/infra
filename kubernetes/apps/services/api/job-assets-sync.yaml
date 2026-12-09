@@ -41,7 +41,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: assets-sync
-          image: ghcr.io/paveproject/pave-assets:b26-3a0a63d
+          image: ghcr.io/paveproject/pave-assets:b29-568d581
           env:
             - name: S3_ACCESS_KEY_ID
               valueFrom:

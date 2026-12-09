@@ -33,7 +33,7 @@ spec:
         - name: ghcr-pull-secret
       containers:
         - name: db-migrator
-          image: ghcr.io/paveproject/pave-db:b26-3a0a63d
+          image: ghcr.io/paveproject/pave-db:b29-568d581
           env:
             - name: DATABASE_URL
               valueFrom:
